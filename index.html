@@ -41,6 +41,9 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
+/* Double-tap does not zoom the page. Scrolling and pinch-zoom still work. */
+html, body, button, input, label, .card, .board, .sq { touch-action: manipulation; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.45; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -246,7 +249,7 @@ var GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 var NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 var VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 var MATE = 100000;
-var BUILD = 'b23';   // raise by one with every release
+var BUILD = 'b24';   // raise by one with every release
 
 /* ---------- small helpers ---------- */
 var store = {
