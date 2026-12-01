@@ -246,7 +246,7 @@ var GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 var NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 var VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 var MATE = 100000;
-var BUILD = 'b22';   // raise by one with every release
+var BUILD = 'b23';   // raise by one with every release
 
 /* ---------- small helpers ---------- */
 var store = {
@@ -809,6 +809,9 @@ function turnGoal(fen, an) {
     a.sort(function (x, y) { return VAL[c.get(x).type] - VAL[c.get(y).type]; }); return a[0];
   };
   var pts = function (n) { return n + (n === 1 ? ' point' : ' points'); };
+  // How many pieces of one kind the opponent has, so the wording can say "their queen" or "one of their knights".
+  var theirCount = function (type) { var n = 0; c.board().forEach(function (row) { row.forEach(function (p) { if (p && p.color === them && p.type === type) n++; }); }); return n; };
+  var typeOf = function (name) { for (var k in NAME) if (NAME[k] === name) return k; return ''; };
   if (best.score >= MATE - 1) return G('mate', 'Checkmate is available in one move. Find it.', 'Look at every check you can give, and ask whether the king would have any way out.');
   if (best.score >= MATE - 50) return G('mate', 'You can force checkmate.', 'Start with checks. Each one should leave the king fewer squares to run to.');
   if (c.isCheck()) {
@@ -824,7 +827,7 @@ function turnGoal(fen, an) {
   var lost = m.captured ? justLostAt(fen, m.to) : null;
   if (lost) return G('win', 'Take back on ' + m.to + '.', 'Your opponent just captured your ' + NAME[lost] + ' there. If you do not recapture, you stay ' + pts(VAL[lost]) + ' down.');
   var free = m.captured && !(best.reply && best.reply.slice(2, 4) === m.to);
-  if (free) return G('win', 'Win material. Your opponent has left a ' + NAME[m.captured] + ' unprotected.', 'Check each enemy ' + NAME[m.captured] + ': does one of your pieces attack it while nothing defends it? Take that one.');
+  if (free) return G('win', 'Win material. Your opponent has left a ' + NAME[m.captured] + ' unprotected.', (theirCount(m.captured) === 1 ? 'Look at their ' + NAME[m.captured] + ': one of your pieces attacks it and nothing defends it.' : 'Check each enemy ' + NAME[m.captured] + ': does one of your pieces attack it while nothing defends it? Take that one.'));
   if (m.captured && VAL[m.captured] > VAL[m.piece]) return G('win', 'Win material. You can capture a more valuable piece with a less valuable one.', 'Even if they take back, you come out ahead. Pawn 1, knight or bishop 3, rook 5, queen 9.');
   var loose = [];
   c.board().forEach(function (row) { row.forEach(function (p) { if (p && p.color === me && p.type !== 'k' && isHanging(c, p.square)) loose.push(p); }); });
@@ -859,7 +862,7 @@ function turnGoal(fen, an) {
   if (m.captured) return G('trade', 'A fair trade is on offer.', balTxt + ' Trading pieces helps the side that is ahead and hurts the side that is behind.');
   var d = describe(fen, best.uci, best.reply), find = function (re) { for (var i = 0; i < d.length; i++) { var x = re.exec(d[i]); if (x) return x; } return null; };
   var atk = find(/^attacks the (\w+) on/);
-  if (atk) return G('threat', 'Make a threat. One of your opponent\'s ' + atk[1] + 's can be attacked.', 'A threat forces them to respond, which gains you a turn. Check that your attacking piece is safe where it lands.');
+  if (atk) return G('threat', 'Make a threat. ' + (theirCount(typeOf(atk[1])) === 1 ? 'Your opponent\'s ' + atk[1] : 'One of your opponent\'s ' + atk[1] + 's') + ' can be attacked.', 'A threat forces a reply, which gains you time. Make sure your attacker is safe where it lands.');
   if (find(/^puts the king in check/) || find(/^threatens checkmate/)) return G('threat', 'Make a threat against the king.', 'Look for a safe check, or a move that sets up checkmate next turn. Your opponent will have to deal with it.');
   if (find(/^pushes a pawn that no enemy pawn can stop/)) return G('pawn', 'Advance your free pawn.', 'No enemy pawn can stop it. Push it toward the last row, where it becomes a queen, and keep it protected on the way.');
   var queens = 0, bigMine = 0;
