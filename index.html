@@ -227,8 +227,8 @@ input.code { border: 1.5px solid var(--ink); background: var(--surface); border-
             <button class="btn" id="btn-rematch">Start over</button>
             <button class="btn" id="btn-leave">Leave game</button>
           </div>
-          <div class="row" id="notify-row" hidden><button class="btn" id="btn-notify">Notify me when it is my turn</button></div>
-          <p class="note" id="notify-note" hidden></p>
+          <div class="row" id="notify-row" style="margin-top:12px" hidden><button class="btn" id="btn-notify">Notify me when it is my turn</button></div>
+          <p class="note" id="notify-note" style="margin-top:8px" hidden></p>
         </div>
         <p class="err" id="online-err" hidden></p>
       </section>
@@ -273,7 +273,7 @@ var GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 var NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 var VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 var MATE = 100000;
-var BUILD = 'b28';   // raise by one with every release
+var BUILD = 'b29';   // raise by one with every release
 
 /* ---------- small helpers ---------- */
 var store = {
