@@ -253,7 +253,7 @@ var GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 var NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 var VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 var MATE = 100000;
-var BUILD = 'b25';   // raise by one with every release
+var BUILD = 'b26';   // raise by one with every release
 
 /* ---------- small helpers ---------- */
 var store = {
@@ -324,43 +324,61 @@ function pushSave(st) {
     if (saver.next) { var n = saver.next; saver.next = null; pushSave(n); }
   });
 }
+// Each tab keeps its own game. A slot holds what is needed to bring that tab's game back.
+function snapshotCurrent() {
+  if (S.mode === 'online') { if (online.joined && online.code) S.slots.online = { code: online.code }; return; }
+  S.slots[S.mode] = { moves: uciLog.slice(), myColor: S.myColor, hints: S.coachMoves.slice(),
+    scores: S.scores.slice(0, uciLog.length).map(function (x) { return x ? [x.u, x.w, x.g] : 0; }) };
+}
 function saveGame(quiet) {
   if (S.restoring) return;
-  // A quiet save (scores filled in afterwards) keeps the game's own timestamp, so it never outranks a newer game from another device.
+  // A quiet save (scores filled in afterwards) keeps the save's own timestamp, so it never outranks a newer one from another device.
   var prev = quiet ? store.get('game', null) : null;
   if (!quiet) S.touched = true;
-  var st = { mode: S.mode, moves: S.mode === 'online' ? [] : uciLog.slice(), myColor: S.myColor, level: S.level,
-             code: S.mode === 'online' ? (online.code || '') : '', t: prev && prev.t ? prev.t : Date.now(),
-             hints: S.mode === 'online' ? [] : S.coachMoves.slice(),
-             scores: S.mode === 'online' ? [] : S.scores.slice(0, uciLog.length).map(function (x) { return x ? [x.u, x.w, x.g] : 0; }) };
+  snapshotCurrent();
+  var st = { v: 2, mode: S.mode, level: S.level, t: prev && prev.t ? prev.t : Date.now(),
+             slots: { cpu: S.slots.cpu || 0, local: S.slots.local || 0, online: { code: (S.slots.online && S.slots.online.code) || '' } } };
   store.set('game', st); pushSave(st);
 }
-function applySaved(st) {
-  if (!st || !Array.isArray(st.moves) || ['cpu', 'local', 'online'].indexOf(st.mode) < 0) return false;
-  var g = new Chess(), moves = [];
-  try { st.moves.forEach(function (u) { if (typeof u !== 'string') throw 0; g.move(parseUci(u)); moves.push(u); }); } catch (e) { return false; }
+// Saves from before each tab had its own slot held a single game. Read those too.
+function normalizeSave(st) {
+  var modes = ['cpu', 'local', 'online'];
+  if (!st || modes.indexOf(st.mode) < 0) return null;
+  if (st.slots && typeof st.slots === 'object') return st;
+  if (!Array.isArray(st.moves)) return null;
+  var slots = { cpu: 0, local: 0, online: { code: '' } };
+  if (st.mode === 'online') slots.online = { code: typeof st.code === 'string' ? st.code : '' };
+  else slots[st.mode] = { moves: st.moves, myColor: st.myColor, hints: st.hints, scores: st.scores };
+  return { v: 2, mode: st.mode, level: st.level, t: st.t, slots: slots };
+}
+function applySaved(raw) {
+  var st = normalizeSave(raw); if (!st) return false;
   S.restoring = true;
   try {
     if (typeof st.level === 'number') { S.level = roundLevel(st.level); store.set('level', S.level); }
-    if (st.mode === 'online') {
-      if (typeof st.code === 'string' && /^[A-Z0-9]{4}$/.test(st.code)) online.autoJoin = st.code;
-      setMode('online');
-    } else {
-      S.myColor = st.mode === 'cpu' && st.myColor === 'b' ? 'b' : 'w';
-      Array.prototype.forEach.call($('cpu-color').querySelectorAll('button'), function (x) { x.setAttribute('aria-pressed', String(x.dataset.c === S.myColor)); });
-      setMode(st.mode);
-      S.cpuToken++;                       // cancel the fresh game's first computer move
-      S.game = g; uciLog = moves; S.gameCounted = g.isGameOver();
-      S.coachMoves = cleanHints(st.hints, moves.length);
-      S.scores = (Array.isArray(st.scores) ? st.scores : []).map(function (x) { return Array.isArray(x) && typeof x[1] === 'number' ? { u: String(x[0]), w: x[1], g: String(x[2]) } : null; });
-      if (moves.length) showCoach('Welcome back', 'Your game is where you left it.');
-      render();
-      if (g.isGameOver()) afterGameOver();
-      else if (st.mode === 'cpu' && g.turn() !== S.myColor) cpuMove();
-      else ensurePre();
-    }
+    var ok = function (x) { return x && typeof x === 'object' && Array.isArray(x.moves) ? x : null; };
+    S.slots = { cpu: ok(st.slots.cpu), local: ok(st.slots.local),
+                online: { code: st.slots.online && typeof st.slots.online.code === 'string' ? st.slots.online.code : '' } };
+    setMode(st.mode);
     renderLevel();
   } finally { S.restoring = false; }
+  return true;
+}
+// Put a saved game back on the board. Returns false if its moves do not replay.
+function loadSlot(mode, slot) {
+  var g = new Chess(), moves = [];
+  try { slot.moves.forEach(function (u) { if (typeof u !== 'string') throw 0; g.move(parseUci(u)); moves.push(u); }); } catch (e) { return false; }
+  freshGame();
+  S.myColor = mode === 'cpu' && slot.myColor === 'b' ? 'b' : 'w';
+  if (mode === 'cpu') Array.prototype.forEach.call($('cpu-color').querySelectorAll('button'), function (x) { x.setAttribute('aria-pressed', String(x.dataset.c === S.myColor)); });
+  S.game = g; uciLog = moves; S.gameCounted = g.isGameOver();
+  S.coachMoves = cleanHints(slot.hints, moves.length);
+  S.scores = (Array.isArray(slot.scores) ? slot.scores : []).map(function (x) { return Array.isArray(x) && typeof x[1] === 'number' ? { u: String(x[0]), w: x[1], g: String(x[2]) } : null; });
+  showCoach(moves.length ? 'Welcome back' : 'Ready when you are', moves.length ? 'Your game is where you left it.' : 'Pick your move and play it. I\'ll tell you whether it was right and why.');
+  render();
+  if (g.isGameOver()) afterGameOver();
+  else if (mode === 'cpu' && g.turn() !== S.myColor) cpuMove();
+  else ensurePre();
   return true;
 }
 
@@ -378,7 +396,8 @@ var S = {
   feedback: null,         // last coach verdict
   undoTo: null,           // history length to return to on take-back
   cpuToken: 0, gameCounted: false, busy: false,
-  hintStage: 0, hintMove: null, revealed: {}, whyNot: null, anCache: {}, restoring: false, touched: false, goal: null, scores: [], filling: false, coachMoves: []
+  hintStage: 0, hintMove: null, revealed: {}, whyNot: null, anCache: {}, restoring: false, touched: false, goal: null, scores: [], filling: false, coachMoves: [],
+  slots: { cpu: null, local: null, online: { code: '' } }   // one saved game per tab
 };
 var uciLog = [];          // moves of the current game as uci strings
 
@@ -1488,7 +1507,14 @@ function newCpuGame() {
   if (S.myColor === 'b') cpuMove(); else ensurePre();
   saveGame();
 }
+function newLocalGame() {
+  freshGame(); S.myColor = 'w';
+  showCoach('Two players, one screen', 'Take turns on this device. I\'ll comment on each move for whoever just played.');
+  render(); ensurePre();
+}
+// Switch tabs. The game being left is kept, and the tab being opened gets its own game back.
 function setMode(m) {
+  if (!S.restoring) snapshotCurrent();
   S.mode = m;
   ['cpu', 'online', 'local'].forEach(function (k) { $('tab-' + k).setAttribute('aria-selected', String(k === m)); });
   $('panel-online').hidden = m !== 'online';
@@ -1496,14 +1522,19 @@ function setMode(m) {
   $('cpu-color').hidden = m !== 'cpu'; $('cpu-color').previousElementSibling.hidden = m !== 'cpu';
   $('auto-wrap').hidden = m !== 'cpu';
   if (m !== 'online') online.leave(true);
-  if (m === 'cpu') newCpuGame();
-  else if (m === 'local') {
-    freshGame(); S.myColor = 'w';
-    showCoach('Two players, one screen', 'Take turns on this device. I\'ll comment on each move for whoever just played.');
-    render(); ensurePre();
+  var slot = S.slots[m];
+  if (m === 'cpu') {
+    if (!(slot && loadSlot('cpu', slot))) {
+      var pressed = $('cpu-color').querySelector('button[aria-pressed="true"]');
+      S.myColor = pressed && pressed.dataset.c === 'b' ? 'b' : 'w';
+      newCpuGame();
+    }
+  } else if (m === 'local') {
+    if (!(slot && slot.moves.length && loadSlot('local', slot))) newLocalGame();
   } else {
     freshGame(); render();
     showCoach('Play a person online', 'Create a game or join one with a code. I\'ll coach only you: your opponent does not see my comments on your moves.');
+    if (slot && /^[A-Z0-9]{4}$/.test(slot.code || '')) online.autoJoin = slot.code;
     online.init();
   }
   renderLevel(); saveGame();
@@ -1533,15 +1564,18 @@ var online = {
   err: function (msg) { var e = $('online-err'); e.hidden = !msg; e.textContent = msg || ''; },
   init: function () {
     var self = this; self.err('');
-    if (self.ready) { self.offerRejoin(); return; }
+    var rejoin = function () {
+      self.offerRejoin();
+      if (self.autoJoin && S.mode === 'online' && !self.joined) { $('join-code').value = self.autoJoin; self.autoJoin = null; self.join(); }
+    };
+    if (self.ready) { rejoin(); return; }
     services().then(function (sv) {
       if (!sv.db) { self.unavailable(); return; }
       self.db = sv.db; self.user = sv.user; self.myId = sv.realId;
       if (!self.myId) { self.myId = store.get('guestId', null); if (!self.myId) { self.myId = 'guest-' + Math.random().toString(36).slice(2, 10); store.set('guestId', self.myId); } }
       self.canWrite = sv.canWrite; self.ready = true;
       if (!self.canWrite) self.err('You can watch games here, but your access to this page does not allow moving. Ask the owner for access that lets you make changes.');
-      self.offerRejoin();
-      if (self.autoJoin && S.mode === 'online' && !self.joined) { $('join-code').value = self.autoJoin; self.autoJoin = null; self.join(); }
+      rejoin();
     });
   },
   unavailable: function () {
@@ -1634,7 +1668,7 @@ var online = {
     clearTimeout(this.loadTimer);
     this.unsub = null; this.ref = null; this.joined = false; this.code = null; this.data = null; S.seat = 'w';
     $('online-lobby').hidden = false; $('online-game').hidden = true; this.err('');
-    if (!silent) { freshGame(); S.myColor = 'w'; render(); showCoach('Play a person online', 'Create a game or join one with a code.'); saveGame(); }
+    if (!silent) { S.slots.online = { code: '' }; this.autoJoin = null; freshGame(); S.myColor = 'w'; render(); showCoach('Play a person online', 'Create a game or join one with a code.'); saveGame(); }
   }
 };
 
@@ -1663,7 +1697,7 @@ document.addEventListener('keydown', function (ev) {
 $('btn-hint').addEventListener('click', function () { exitWhyNot(); if (S.selected && canMoveNow()) touchSuggest(S.selected); else onHint(); });
 $('btn-takeback').addEventListener('click', onTakeBack);
 $('btn-explain').addEventListener('click', onExplain);
-$('btn-new').addEventListener('click', function () { if (S.mode === 'cpu') newCpuGame(); else setMode('local'); });
+$('btn-new').addEventListener('click', function () { if (S.mode === 'cpu') newCpuGame(); else { newLocalGame(); saveGame(); } });
 $('level').addEventListener('input', function () { setLevel(parseFloat(this.value)); });
 $('auto').checked = S.auto; $('coach-on').checked = S.coachOn;
 $('auto').addEventListener('change', function () { S.auto = this.checked; store.set('auto', S.auto); });
