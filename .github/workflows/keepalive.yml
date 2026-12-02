@@ -1,0 +1,34 @@
+# Keeps the Supabase project awake. Supabase pauses free projects that see
+# no activity for 7 days; this reads one row from the games table every day.
+name: Keep Supabase awake
+
+on:
+  schedule:
+    - cron: "17 9 * * *"   # every day at 09:17 UTC
+  workflow_dispatch:        # also runnable by hand from the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read one row from the games table
+        run: |
+          node - <<'JS'
+          // config.js holds the project address and its public key (the same ones the site uses).
+          global.window = {};
+          require('./config.js');
+          const { supabaseUrl, supabaseKey } = window.CHESS_CONFIG;
+          const url = supabaseUrl + '/rest/v1/games?select=code&limit=1';
+          fetch(url, { headers: { apikey: supabaseKey, Authorization: 'Bearer ' + supabaseKey } })
+            .then(async (r) => {
+              const body = await r.text();
+              console.log('Supabase answered', r.status, body.slice(0, 200));
+              if (!r.ok) process.exit(1);
+            })
+            .catch((e) => { console.error('Could not reach Supabase:', e.message); process.exit(1); });
+          JS
