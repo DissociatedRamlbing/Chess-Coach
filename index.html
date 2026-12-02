@@ -157,7 +157,7 @@ input.code { border: 1.5px solid var(--ink); background: var(--surface); border-
     <h1>Chess Coach</h1>
     <div class="tabs" role="tablist" aria-label="Opponent">
       <button role="tab" id="tab-cpu" aria-selected="true">Computer</button>
-      <button role="tab" id="tab-online" aria-selected="false">A person online</button>
+      <button role="tab" id="tab-online" aria-selected="false">Human</button>
       <button role="tab" id="tab-local" aria-selected="false">Same device</button>
     </div>
   </header>
@@ -206,7 +206,7 @@ input.code { border: 1.5px solid var(--ink); background: var(--surface); border-
       </section>
 
       <section class="card" id="panel-online" hidden>
-        <h3>Play a person online</h3>
+        <h3>Play a human</h3>
         <div id="online-lobby">
           <p class="note">Both of you open this page. One creates a game and tells the other the code.</p>
           <div class="row">
@@ -273,7 +273,7 @@ var GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 var NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 var VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 var MATE = 100000;
-var BUILD = 'b27';   // raise by one with every release
+var BUILD = 'b28';   // raise by one with every release
 
 /* ---------- small helpers ---------- */
 var store = {
@@ -1574,7 +1574,7 @@ function setMode(m) {
     if (!(slot && slot.moves.length && loadSlot('local', slot))) newLocalGame();
   } else {
     freshGame(); render();
-    showCoach('Play a person online', 'Create a game or join one with a code. I\'ll coach only you: your opponent does not see my comments on your moves.');
+    showCoach('Play a human', 'Create a game or join one with a code. I\'ll coach only you: your opponent does not see my comments on your moves.');
     if (slot && /^[A-Z0-9]{4}$/.test(slot.code || '')) online.autoJoin = slot.code;
     online.init();
   }
@@ -1802,7 +1802,7 @@ var online = {
     this.unsub = null; this.ref = null; this.joined = false; this.code = null; this.data = null; S.seat = 'w';
     this.tb = null; this.lastTbKey = null; $('tb-box').hidden = true;
     $('online-lobby').hidden = false; $('online-game').hidden = true; this.err('');
-    if (!silent) { S.slots.online = { code: '' }; this.autoJoin = null; freshGame(); S.myColor = 'w'; render(); showCoach('Play a person online', 'Create a game or join one with a code.'); saveGame(); }
+    if (!silent) { S.slots.online = { code: '' }; this.autoJoin = null; freshGame(); S.myColor = 'w'; render(); showCoach('Play a human', 'Create a game or join one with a code.'); saveGame(); }
   }
 };
 
