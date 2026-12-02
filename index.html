@@ -273,7 +273,7 @@ var GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 var NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 var VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 var MATE = 100000;
-var BUILD = 'b29';   // raise by one with every release
+var BUILD = 'b30';   // raise by one with every release
 
 /* ---------- small helpers ---------- */
 var store = {
@@ -784,7 +784,12 @@ document.addEventListener('pointerdown', function () {
   if (audioCtx) { if (audioCtx.state === 'suspended') audioCtx.resume().catch(function () {}); return; }
   try { var AC = window.AudioContext || window.webkitAudioContext; if (AC) audioCtx = new AC(); } catch (e) { audioCtx = null; }
 }, true);
+// No chime for news that arrived while the app was closed or in the background: the notification already announced it.
+var chimeQuietUntil = 0;
+document.addEventListener('visibilitychange', function () { if (!document.hidden) chimeQuietUntil = Date.now() + 8000; });
+window.addEventListener('pageshow', function () { chimeQuietUntil = Date.now() + 8000; });
 function chime() {
+  if (document.hidden || Date.now() < chimeQuietUntil) return;
   if (!audioCtx || audioCtx.state !== 'running') return;
   try {
     [[660, 0], [880, 0.16]].forEach(function (n) {
