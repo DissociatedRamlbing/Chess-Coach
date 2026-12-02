@@ -64,4 +64,6 @@
     }
   } : null;
   window.claude = { use: function (name) { return Promise.resolve(name === 'db' ? db : null); } };
+  // For push.js: the same project address and public key.
+  window.ChessSync = { url: client ? cfg.supabaseUrl : '', key: client ? cfg.supabaseKey : '' };
 })();

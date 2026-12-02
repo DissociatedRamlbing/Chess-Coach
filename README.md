@@ -13,6 +13,9 @@ A chess game with a coach: feedback after each move, nudges, look-back, and play
 | `sync.js` | Online play: saves and syncs games through Supabase |
 | `config.js` | Your Supabase address and public key (edit this one) |
 | `supabase-setup.sql` | One-time database setup, pasted into Supabase |
+| `push.js`, `sw.js` | Turn notifications: sign-up on the page, and the piece that shows them |
+| `manifest.json`, `icon-*.png` | Lets the site be added to a phone's Home Screen as an app |
+| `notify-function.ts` | Source of the Supabase function `notify` that sends the notifications (deploy with JWT checking off) |
 
 ## Setup
 
@@ -26,4 +29,6 @@ A chess game with a coach: feedback after each move, nudges, look-back, and play
 - The Computer and Same device tabs work without Supabase. Only "A person online" needs it.
 - There are no logins. Anyone with the site link and a 4-character game code can join that game.
 - The game in progress is saved in each browser, not across devices.
+- Notifications: on an iPhone, add the site to the Home Screen, open it from there, join a game, and tap "Notify me when it is my turn". The function makes its own signing keys the first time it runs.
+- In an online game, "Start here" sends the other player a take-back request to accept or refuse.
 - The "Explain more" button from the Claude version is not included here.

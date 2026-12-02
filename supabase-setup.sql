@@ -34,3 +34,26 @@ begin
   alter publication supabase_realtime add table public.games;
 exception when duplicate_object then null;
 end $$;
+
+-- Take-back requests and notifications (added in b27).
+alter table public.games add column if not exists tb    jsonb;   -- the take-back request in progress, if any
+alter table public.games add column if not exists n_key text;    -- last move a notification went out for
+alter table public.games add column if not exists n_tb  text;    -- last take-back step a notification went out for
+
+-- Devices that asked to be notified, and the keys used to sign notifications.
+-- Only the "notify" function reads these; the site's public key cannot.
+create table if not exists public.push_subs (
+  endpoint text primary key,
+  player   text not null,
+  sub      jsonb not null,
+  updated  bigint
+);
+create table if not exists public.push_config (
+  id          int primary key,
+  public_key  text not null,
+  private_jwk jsonb not null
+);
+alter table public.push_subs   enable row level security;
+alter table public.push_config enable row level security;
+revoke all on public.push_subs, public.push_config from anon, authenticated;
+grant all on public.push_subs, public.push_config to service_role;
