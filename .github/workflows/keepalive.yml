@@ -1,5 +1,9 @@
 # Keeps the Supabase project awake. Supabase pauses free projects that see
 # no activity for 7 days; this reads one row from the games table every day.
+#
+# It also keeps itself awake. GitHub switches off scheduled jobs in a
+# repository with no changes for 60 days, so about once a month this job
+# saves the date to .github/keepalive.txt, which counts as a change.
 name: Keep Supabase awake
 
 on:
@@ -8,7 +12,7 @@ on:
   workflow_dispatch:        # also runnable by hand from the Actions tab
 
 permissions:
-  contents: read
+  contents: write   # needed for the monthly date note
 
 jobs:
   ping:
@@ -32,3 +36,21 @@ jobs:
             })
             .catch((e) => { console.error('Could not reach Supabase:', e.message); process.exit(1); });
           JS
+
+      - name: Save the date once a month, so GitHub keeps this job switched on
+        if: always()
+        run: |
+          f=.github/keepalive.txt
+          last=$(head -1 "$f" 2>/dev/null || true)
+          last_s=$(date -u -d "$last" +%s 2>/dev/null || echo 0)
+          days=$(( ( $(date -u +%s) - last_s ) / 86400 ))
+          if [ "$days" -ge 27 ]; then
+            date -u +%Y-%m-%d > "$f"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add "$f"
+            git commit -m "Keep-awake note $(cat "$f")"
+            git push
+          else
+            echo "Last note was $last ($days days ago). Nothing to save yet."
+          fi
