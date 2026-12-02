@@ -5,9 +5,13 @@ create table if not exists public.games (
   white   text,
   black   text,
   moves   jsonb  not null default '[]'::jsonb,
+  hints   jsonb  not null default '[]'::jsonb,   -- which moves were the coach's recommendation
   created bigint,
   updated bigint
 );
+
+-- For a table created before coach-move tracking was added.
+alter table public.games add column if not exists hints jsonb not null default '[]'::jsonb;
 
 -- Anyone with the site link can create, read and update games (there are no logins).
 alter table public.games enable row level security;

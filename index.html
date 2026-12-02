@@ -69,6 +69,9 @@ h1 { font-family: var(--font-display); font-weight: 800; font-size: 1.6rem; marg
   font-family: var(--font-piece); font-size: calc(var(--board-w) / 8 * 0.78); line-height: 1; -webkit-tap-highlight-color: transparent; }
 .goal { margin: 0; padding: 7px 10px; font-size: 0.92rem; line-height: 1.35; background: var(--accent-soft); border-left: 4px solid var(--accent); border-radius: 6px; }
 .goal b { color: var(--accent); }
+.count { margin: 0; font-size: 0.86rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.count b { color: var(--accent); }
+.scores .tag { margin-left: 6px; font: 700 0.62rem/1 var(--font-body); letter-spacing: .05em; text-transform: uppercase; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 2px 5px; vertical-align: middle; }
 .board.rewind { outline: 4px dashed var(--accent); outline-offset: 3px; }
 .sq.l { background: var(--board-light); } .sq.d { background: var(--board-dark); }
 .sq .pc.w { color: #fdfdfb; text-shadow: 0 0 1px #10161f, 1px 1px 0 #10161f, -1px 1px 0 #10161f, 1px -1px 0 #10161f, -1px -1px 0 #10161f, 0 2px 2px rgba(0,0,0,.35); }
@@ -156,6 +159,7 @@ input.code { border: 1.5px solid var(--ink); background: var(--surface); border-
         <div class="turn"><span class="dot w" id="turn-dot"></span><span id="turn-text">White to move</span></div>
         <div class="sub" id="status-sub"></div>
       </div>
+      <p class="count" id="coach-count" hidden></p>
       <div class="board" id="board" aria-label="Chess board"></div>
       <div class="nav" role="group" aria-label="Step through the game">
         <button class="btn" id="nav-start">Start here</button>
@@ -249,7 +253,7 @@ var GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 var NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 var VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 var MATE = 100000;
-var BUILD = 'b24';   // raise by one with every release
+var BUILD = 'b25';   // raise by one with every release
 
 /* ---------- small helpers ---------- */
 var store = {
@@ -327,6 +331,7 @@ function saveGame(quiet) {
   if (!quiet) S.touched = true;
   var st = { mode: S.mode, moves: S.mode === 'online' ? [] : uciLog.slice(), myColor: S.myColor, level: S.level,
              code: S.mode === 'online' ? (online.code || '') : '', t: prev && prev.t ? prev.t : Date.now(),
+             hints: S.mode === 'online' ? [] : S.coachMoves.slice(),
              scores: S.mode === 'online' ? [] : S.scores.slice(0, uciLog.length).map(function (x) { return x ? [x.u, x.w, x.g] : 0; }) };
   store.set('game', st); pushSave(st);
 }
@@ -346,6 +351,7 @@ function applySaved(st) {
       setMode(st.mode);
       S.cpuToken++;                       // cancel the fresh game's first computer move
       S.game = g; uciLog = moves; S.gameCounted = g.isGameOver();
+      S.coachMoves = cleanHints(st.hints, moves.length);
       S.scores = (Array.isArray(st.scores) ? st.scores : []).map(function (x) { return Array.isArray(x) && typeof x[1] === 'number' ? { u: String(x[0]), w: x[1], g: String(x[2]) } : null; });
       if (moves.length) showCoach('Welcome back', 'Your game is where you left it.');
       render();
@@ -372,7 +378,7 @@ var S = {
   feedback: null,         // last coach verdict
   undoTo: null,           // history length to return to on take-back
   cpuToken: 0, gameCounted: false, busy: false,
-  hintStage: 0, hintMove: null, revealed: {}, whyNot: null, anCache: {}, restoring: false, touched: false, goal: null, scores: [], filling: false
+  hintStage: 0, hintMove: null, revealed: {}, whyNot: null, anCache: {}, restoring: false, touched: false, goal: null, scores: [], filling: false, coachMoves: []
 };
 var uciLog = [];          // moves of the current game as uci strings
 
@@ -419,7 +425,7 @@ function render() {
     });
     board.appendChild(ov);
   }
-  renderStatus(); renderMoves(); nudgeLabel(); renderScores();
+  renderStatus(); renderMoves(); nudgeLabel(); renderCoachCount(); renderScores();
   $('btn-whynot').textContent = W ? 'Back to the game' : 'Why not another move?';
   updateGoal();
   var n = S.game.history().length, at = W ? W.k : n;
@@ -731,6 +737,38 @@ function showFeedback(fb) {
   $('btn-explain').hidden = !sampleFn;
 }
 
+/* ---------- coach moves: who used the coach's recommended move, and how often ---------- */
+function cleanHints(a, len) {
+  var out = [];
+  (Array.isArray(a) ? a : []).forEach(function (x) { if (typeof x === 'number' && x >= 0 && x < len && x % 1 === 0 && out.indexOf(x) < 0) out.push(x); });
+  return out.sort(function (p, q) { return p - q; });
+}
+function coachCounts() {
+  var w = 0, b = 0; S.coachMoves.forEach(function (i) { if (i < uciLog.length) { if (i % 2 === 0) w++; else b++; } });
+  return { w: w, b: b };
+}
+function countsText() {
+  var c = coachCounts();
+  if (S.mode === 'online' && S.seat) return 'you ' + (S.seat === 'w' ? c.w : c.b) + ', your opponent ' + (S.seat === 'w' ? c.b : c.w);
+  return 'White ' + c.w + ', Black ' + c.b;
+}
+function renderCoachCount() {
+  var el = $('coach-count'), show = S.mode === 'local' || (S.mode === 'online' && online.joined);
+  S.coachMoves = S.coachMoves.filter(function (i) { return i < uciLog.length; });
+  el.hidden = !show; if (!show) return;
+  el.textContent = ''; var b = document.createElement('b'); b.textContent = 'Coach moves used: '; el.appendChild(b);
+  el.appendChild(document.createTextNode(countsText()));
+}
+// Tell the player what the other side's coach move was for.
+function coachMoveNotice(i) {
+  var h = S.game.history({ verbose: true }), mv = h[i]; if (!mv) return;
+  var who = S.mode === 'online' ? 'Your opponent' : colorName(mv.color), d = describe(mv.before, uciLog[i], undefined);
+  showCoach(who + ' used the coach', who + ' played my recommended move, ' + mv.san + ' (' + moveWords(mv) + '). The idea behind it: ' +
+    (d.length ? sentence(d, 'it') : 'it is a safe waiting move that keeps every piece protected and gives nothing away.'),
+    'Coach moves used so far: ' + countsText() + '.');
+  $('btn-whynot').hidden = false; $('btn-takeback').hidden = true; $('btn-explain').hidden = true;
+}
+
 /* ---------- score by turn ---------- */
 // One entry per move: the engine's score after it (from White's side) and the coach's grade.
 function recordScore(i, an) {
@@ -761,6 +799,7 @@ function renderScores() {
     if (S.whyNot && S.whyNot.k === i) row.classList.add('cur');
     var n = document.createElement('span'); n.className = 'n'; n.textContent = (Math.floor(i / 2) + 1) + (i % 2 === 0 ? '.' : '...');
     var m = document.createElement('span'); m.className = 'mv'; m.textContent = mv.san;
+    if (S.coachMoves.indexOf(i) >= 0) { var tg = document.createElement('span'); tg.className = 'tag'; tg.textContent = 'coach'; m.appendChild(tg); }
     var g = document.createElement('span'), v = document.createElement('span'); v.className = 'sc';
     if (sc) {
       g.className = 'grade ' + sc.g; g.textContent = GRADE_LABEL[sc.g] || 'Fine';
@@ -1052,6 +1091,7 @@ function explainOpponent() {
       var v = loss >= 150 ? 'It was a mistake, and it gives you a chance. Look for it, or tap Nudge.'
         : loss >= 60 ? 'There was something a little better, so you have not lost any ground.'
         : 'It was one of the best moves available.';
+      if (S.coachMoves.indexOf(ply - 1) >= 0) v = 'This was the coach\'s recommended move. ' + v;
       showCoach(title, who + ' played ' + last.san + ' (' + moveWords(last) + '). ' + (sentence(d2, 'It') || 'It is a safe waiting move: every piece stays protected and nothing is given away, but it creates no new threat.'), v);
       S.feedback = { fen: last.before, played: u, playedSan: last.san, best: an.moves[0].uci, bestSan: tryMove(last.before, an.moves[0].uci).move.san, an: an, opp: true };
       $('btn-explain').hidden = !sampleFn; $('btn-whynot').hidden = false;
@@ -1059,6 +1099,7 @@ function explainOpponent() {
     $('btn-whynot').hidden = false;
     return;
   }
+  if (S.coachMoves.indexOf(hist.length - 1) >= 0) extra = 'This was the coach\'s recommended move. ' + extra;
   showCoach(title, text, extra);
   $('btn-takeback').hidden = true; $('btn-whynot').hidden = false;
   if (info && info.an) {
@@ -1335,6 +1376,8 @@ function playerMove(u) {
   uciLog.push(u);
   // Playing the move the coach revealed earns a full-strength reply from the computer.
   var hinted = !!S.revealed[fen + '|' + u];   // any move the coach showed this turn, however you got back to it
+  S.coachMoves = S.coachMoves.filter(function (i) { return i < lenBefore; });
+  if (hinted) S.coachMoves.push(lenBefore);
   S.selected = null; S.targets = []; S.promo = null; resetHint(); S.pre = null;
   S.undoTo = lenBefore;
   $('btn-takeback').hidden = true; $('btn-explain').hidden = true;
@@ -1346,6 +1389,8 @@ function playerMove(u) {
       if (S.game.history().length < lenBefore + 1 || uciLog[lenBefore] !== u) return;
       var fb = judge(fen, u, an, canTB);
       if (fb && hinted && S.mode === 'cpu') fb.after = 'You used my move, so the computer answers this one at coach strength.';
+      else if (fb && hinted && S.mode === 'online') fb.after = 'This was my recommended move. Your opponent is told, along with the idea behind it.';
+      else if (fb && hinted) fb.after = 'This was my recommended move. It counts as a coach move for ' + colorName(fen.split(' ')[1]) + '.';
       if (fb && !S.game.isGameOver()) showFeedback(fb);
       else if (fb) { showFeedback(fb); afterGameOver(); }
     });
@@ -1429,7 +1474,7 @@ function onTakeBack() {
 /* ---------- new game / modes ---------- */
 function freshGame() {
   S.cpuToken++;
-  S.game = new Chess(); uciLog = []; S.scores = []; S.revealed = {}; S.whyNot = null; S.anCache = {};
+  S.game = new Chess(); uciLog = []; S.scores = []; S.coachMoves = []; S.revealed = {}; S.whyNot = null; S.anCache = {};
   S.selected = null; S.targets = []; S.promo = null; S.pre = null; S.feedback = null; S.undoTo = null; S.lastCpu = null; S.gameCounted = false; S.endNote = '';
   resetHint();
   $('btn-takeback').hidden = true; $('btn-explain').hidden = true;
@@ -1508,7 +1553,7 @@ var online = {
     var self = this; if (!self.ready || !self.db) { self.init(); return; }
     if (!self.canWrite) return;
     var code = self.newCode(), ref = self.db.doc('games/' + code);
-    var body = { white: self.color === 'w' ? self.myId : null, black: self.color === 'b' ? self.myId : null, moves: [], created: Date.now(), updated: Date.now() };
+    var body = { white: self.color === 'w' ? self.myId : null, black: self.color === 'b' ? self.myId : null, moves: [], hints: [], created: Date.now(), updated: Date.now() };
     self.err('');
     ref.set(body).then(function () { self.enter(code, ref); })
       .catch(function (e) { self.err(e && e.code === 'invalid_argument' ? 'Your access to this page does not allow starting a game. Ask the owner to share it with you as a Contributor.' : 'Could not create the game. Check your connection and try again.'); });
@@ -1551,23 +1596,29 @@ var online = {
       : 'You are ' + colorName(S.seat) + '. Waiting for your opponent to join with this code.';
     var remote = Array.isArray(d.moves) ? d.moves.filter(function (x) { return typeof x === 'string'; }) : [];
     var same = remote.length === uciLog.length && remote.every(function (m, i) { return m === uciLog[i]; });
+    var remoteHints = cleanHints(d.hints, remote.length), noticeAt = -1;
     if (!same) {
       var isPrefix = remote.length < uciLog.length && remote.every(function (m, i) { return m === uciLog[i]; });
       if (isPrefix && self.writing) { render(); return; }      // my own move is still on its way
       var g = new Chess(), ok = true;
       for (var i = 0; i < remote.length; i++) { try { g.move(parseUci(remote[i])); } catch (e) { ok = false; break; } }
       if (!ok) { self.err('The saved game has a move that is not legal, so it was not loaded.'); return; }
-      var grew = remote.length > uciLog.length;
+      var grew = remote.length > uciLog.length, last = remote.length - 1;
       S.game = g; uciLog = remote.slice(); S.whyNot = null; S.selected = null; S.targets = []; S.promo = null; S.pre = null; resetHint();
+      S.coachMoves = remoteHints;
+      // The newest move is the other player's, and it was the coach's recommendation: say so, with the idea behind it.
+      if (grew && S.seat && remoteHints.indexOf(last) >= 0 && (last % 2 === 0 ? 'w' : 'b') !== S.seat) noticeAt = last;
       if (!grew) { S.feedback = null; showCoach('Game restarted', 'The board is back at the starting position.'); $('btn-takeback').hidden = true; $('btn-explain').hidden = true; }
     }
+    else S.coachMoves = cleanHints(remoteHints.concat(S.coachMoves), uciLog.length);
     render();
+    if (noticeAt >= 0) coachMoveNotice(noticeAt);
     if (S.game.isGameOver()) afterGameOver(); else if (canMoveNow()) ensurePre();
   },
   send: function () {
     var self = this; if (!self.ref) return;
     var moves = uciLog.slice(); self.writing = true; S.busy = false;
-    self.ref.update({ moves: moves, updated: Date.now() }).then(function () { self.writing = false; self.err(''); })
+    self.ref.update({ moves: moves, hints: cleanHints(S.coachMoves, moves.length), updated: Date.now() }).then(function () { self.writing = false; self.err(''); })
       .catch(function () {
         self.writing = false;
         self.err('Your move did not reach the other player. Check your connection; the board will resync when it returns.');
@@ -1576,7 +1627,7 @@ var online = {
   },
   rematch: function () {
     var self = this; if (!self.ref || !S.seat) return;
-    self.ref.update({ moves: [], updated: Date.now() }).catch(function () { self.err('Could not restart the game.'); });
+    self.ref.update({ moves: [], hints: [], updated: Date.now() }).catch(function () { self.err('Could not restart the game.'); });
   },
   leave: function (silent) {
     if (this.unsub) { try { this.unsub(); } catch (e) {} }
