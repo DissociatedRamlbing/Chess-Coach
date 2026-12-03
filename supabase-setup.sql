@@ -57,3 +57,6 @@ alter table public.push_subs   enable row level security;
 alter table public.push_config enable row level security;
 revoke all on public.push_subs, public.push_config from anon, authenticated;
 grant all on public.push_subs, public.push_config to service_role;
+
+-- Which colour the game's creator picked (added in b31). The shared code leads only to the other seat.
+alter table public.games add column if not exists host text;

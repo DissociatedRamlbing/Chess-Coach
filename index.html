@@ -231,6 +231,7 @@ input.code { border: 1.5px solid var(--ink); background: var(--surface); border-
           <p class="note" id="notify-note" style="margin-top:8px" hidden></p>
         </div>
         <p class="err" id="online-err" hidden></p>
+        <div class="row" id="takeover-row" style="margin-top:8px" hidden><button class="btn" id="btn-takeover">Play that seat on this device</button></div>
       </section>
 
       <section class="card">
@@ -273,7 +274,7 @@ var GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 var NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 var VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 var MATE = 100000;
-var BUILD = 'b30';   // raise by one with every release
+var BUILD = 'b31';   // raise by one with every release
 
 /* ---------- small helpers ---------- */
 var store = {
@@ -1608,12 +1609,13 @@ var online = {
   db: null, user: null, ready: false, joined: false, autoJoin: null, canWrite: true, code: null, ref: null, unsub: null,
   tb: null, lastTbKey: null,
   myId: null, writing: false, color: 'w', loadTimer: null, data: null,
-  err: function (msg) { var e = $('online-err'); e.hidden = !msg; e.textContent = msg || ''; },
+  err: function (msg) { var e = $('online-err'); e.hidden = !msg; e.textContent = msg || ''; $('takeover-row').hidden = true; this.takeover = null; },
+  takeover: null,
   init: function () {
     var self = this; self.err('');
     var rejoin = function () {
       self.offerRejoin();
-      if (self.autoJoin && S.mode === 'online' && !self.joined) { $('join-code').value = self.autoJoin; self.autoJoin = null; self.join(); }
+      if (self.autoJoin && S.mode === 'online' && !self.joined) { $('join-code').value = self.autoJoin; self.autoJoin = null; self.join(true); }
     };
     if (self.ready) { rejoin(); return; }
     services().then(function (sv) {
@@ -1634,12 +1636,14 @@ var online = {
     var self = this; if (!self.ready || !self.db) { self.init(); return; }
     if (!self.canWrite) return;
     var code = self.newCode(), ref = self.db.doc('games/' + code);
-    var body = { white: self.color === 'w' ? self.myId : null, black: self.color === 'b' ? self.myId : null, moves: [], hints: [], tb: null, created: Date.now(), updated: Date.now() };
+    var body = { white: self.color === 'w' ? self.myId : null, black: self.color === 'b' ? self.myId : null, host: self.color, moves: [], hints: [], tb: null, created: Date.now(), updated: Date.now() };
     self.err('');
     ref.set(body).then(function () { self.enter(code, ref); })
       .catch(function (e) { self.err(e && e.code === 'invalid_argument' ? 'Your access to this page does not allow starting a game. Ask the owner to share it with you as a Contributor.' : 'Could not create the game. Check your connection and try again.'); });
   },
-  join: function () {
+  // The shared code always leads to the guest's seat (the one the creator did not pick). The creator's own seat
+  // is tied to this device silently, so nobody who types the code can land in it.
+  join: function (auto) {
     var self = this; if (!self.ready || !self.db) { self.init(); return; }
     var code = $('join-code').value.trim().toUpperCase();
     if (!/^[A-Z0-9]{4}$/.test(code)) { self.err('Enter the 4-character game code.'); return; }
@@ -1649,10 +1653,28 @@ var online = {
       var d = snap.data() || {};
       if (d.white === self.myId || d.black === self.myId || !self.canWrite) { self.enter(code, ref); return; }
       var patch = null;
-      if (!d.white) patch = { white: self.myId }; else if (!d.black) patch = { black: self.myId };
+      if (d.host === 'w' || d.host === 'b') {
+        var gk = d.host === 'w' ? 'black' : 'white';
+        if (d[gk]) {
+          // The guest's seat is in use on another device. Reopening the app just watches; typing the code offers to move the seat here.
+          if (auto) { self.enter(code, ref); return; }
+          self.err('The ' + gk + ' seat in game ' + code + ' is already being played on another device. If that is you (a new phone, or the app was added again), you can move it here. The other device will then only watch.');
+          self.takeover = { code: code, ref: ref, key: gk }; $('takeover-row').hidden = false;
+          return;
+        }
+        patch = {}; patch[gk] = self.myId;
+      }
+      else if (!d.white) patch = { white: self.myId }; else if (!d.black) patch = { black: self.myId };
       if (!patch) { self.enter(code, ref); return; }
       return ref.update(patch).then(function () { self.enter(code, ref); });
     }).catch(function () { self.err('Could not join the game. Check your connection and try again.'); });
+  },
+  takeSeat: function () {
+    var self = this, t = self.takeover; if (!t || !self.canWrite) return;
+    var patch = {}; patch[t.key] = self.myId;
+    self.err('');
+    t.ref.update(patch).then(function () { self.enter(t.code, t.ref); })
+      .catch(function () { self.err('Could not move the seat. Check your connection and try again.'); });
   },
   enter: function (code, ref) {
     var self = this;
@@ -1673,7 +1695,7 @@ var online = {
     S.seat = d.white === self.myId ? 'w' : d.black === self.myId ? 'b' : null;
     S.myColor = S.seat || 'w';
     var both = d.white && d.black;
-    $('online-info').textContent = !S.seat ? 'Both seats are taken. You are watching.'
+    $('online-info').textContent = !S.seat ? ((d.host === 'w' || d.host === 'b') ? 'Both seats are being played on other devices. You are watching. If you are the player who was given this code, tap Leave game and join again with it to play on this device.' : 'Both seats are taken. You are watching.')
       : both ? 'You are ' + colorName(S.seat) + '. Your opponent has joined.'
       : 'You are ' + colorName(S.seat) + '. Waiting for your opponent to join with this code.';
     var remote = Array.isArray(d.moves) ? d.moves.filter(function (x) { return typeof x === 'string'; }) : [];
@@ -1853,6 +1875,7 @@ seg('online-color', function (c) { online.color = c; });
 ['cpu', 'online', 'local'].forEach(function (m) { $('tab-' + m).addEventListener('click', function () { if (S.mode !== m) setMode(m); }); });
 $('btn-create').addEventListener('click', function () { online.create(); });
 $('btn-join').addEventListener('click', function () { online.join(); });
+$('btn-takeover').addEventListener('click', function () { online.takeSeat(); });
 $('btn-rematch').addEventListener('click', function () { online.rematch(); });
 $('btn-leave').addEventListener('click', function () { online.leave(false); });
 $('tb-yes').addEventListener('click', function () { online.answerTakeBack(true); });
