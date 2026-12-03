@@ -274,7 +274,7 @@ var GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 var NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 var VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 var MATE = 100000;
-var BUILD = 'b31';   // raise by one with every release
+var BUILD = 'b32';   // raise by one with every release
 
 /* ---------- small helpers ---------- */
 var store = {
@@ -1251,6 +1251,7 @@ function moreDetail(fen, u, an, mine, already) {
 // The coach's verdict on the move that was played from the position being looked at.
 function showReviewVerdict(W, an) {
   if (S.whyNot !== W || !an || !an.moves.length) return;
+  if (W.asked) return;   // a take-back was just requested from this position: leave that message up
   var fen = W.last.before, who = sideNames(W.last.color), mine = who.isMe || S.mode === 'local';
   var label = moveLabel(W.k, W.last.san), ask = 'To ask about a different move here, tap a ' + colorName(W.last.color) + ' piece and then the square.';
   if (mine) {
@@ -1759,8 +1760,9 @@ var online = {
     var self = this; if (!self.ref || !self.canAsk() || k < 0 || k >= uciLog.length) return;
     var h = S.game.history({ verbose: true }), label = h[k] ? moveLabel(k, h[k].san) : '';
     var tb = { id: Math.random().toString(36).slice(2, 10), by: S.seat, to: k, n: uciLog.length, s: 'asked' };
-    exitWhyNot();
-    showCoach('Take-back requested', 'I asked your opponent to go back to before ' + label + '. The game continues from there if they accept.');
+    // Keep the board on the position being asked for while waiting; it becomes the live game if the opponent accepts.
+    if (S.whyNot) S.whyNot.asked = true;
+    showCoach('Take-back requested', 'I asked your opponent to go back to before ' + label + '. The board stays on that position while you wait, and the game continues from there if they accept. Tap Live to see the current game.');
     self.ref.update({ tb: tb, updated: Date.now() }).then(function () { self.err(''); self.push(); })
       .catch(function () { self.err('The take-back request did not go through. Check your connection and try again.'); });
   },
