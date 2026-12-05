@@ -240,7 +240,7 @@ input.code { border: 1.5px solid var(--ink); background: var(--surface); border-
           </div>
           <div class="row" id="notify-row" style="margin-top:12px" hidden><button class="btn" id="btn-notify">Notify me when it is my turn</button></div>
           <p class="note" id="notify-note" style="margin-top:8px" hidden></p>
-          <p class="note" style="margin-top:8px">Press and hold a piece for 3 seconds to send a reaction. It shows on both boards for 30 seconds.</p>
+          <p class="note" style="margin-top:8px">Press and hold a piece for 3 seconds to send a reaction. It shows on both boards for 30 seconds, or until the next move.</p>
         </div>
         <p class="err" id="online-err" hidden></p>
         <div class="row" id="takeover-row" style="margin-top:8px" hidden><button class="btn" id="btn-takeover">Play that seat on this device</button></div>
@@ -286,7 +286,7 @@ var GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 var NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 var VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 var MATE = 100000;
-var BUILD = 'b34';   // raise by one with every release
+var BUILD = 'b35';   // raise by one with every release
 
 /* ---------- small helpers ---------- */
 var store = {
@@ -474,7 +474,8 @@ function render() {
   }
   if (!W) {
     var nowT = Date.now();
-    S.reacts = S.reacts.filter(function (x) { return x.until > nowT; });
+    // A reaction goes away after 30 seconds, or as soon as any piece is moved (or moves are taken back).
+    S.reacts = S.reacts.filter(function (x) { return x.until > nowT && x.n === uciLog.length && !!S.game.get(x.sq); });
     S.reacts.forEach(function (x) {
       var cell = board.querySelector('[data-sq="' + x.sq + '"]'); if (!cell) return;
       var bd = document.createElement('span'); bd.className = 'rx'; bd.textContent = x.e; cell.classList.add('hasrx'); cell.appendChild(bd);
@@ -1745,8 +1746,8 @@ var online = {
       if (!x || !x.id || x.id === self.rxSeen[c]) return;
       self.rxSeen[c] = x.id;
       var age = Date.now() - (+x.t || 0), e = RX[x.e];
-      if (!e || !/^[a-h][1-8]$/.test(x.sq || '') || age > RX_SHOW - 2000) return;
-      showReact(x.sq, e, c, RX_SHOW - Math.max(0, age));
+      if (!e || !/^[a-h][1-8]$/.test(x.sq || '') || age > RX_SHOW - 2000 || x.n !== remote.length) return;   // a move has been played since: too late to show
+      showReact(x.sq, e, c, RX_SHOW - Math.max(0, age), x.n);
       if (c !== S.seat && self.lastTbKey !== null) chime();
     });
     self.tb = tb; self.lastTbKey = tbKey;
@@ -1883,9 +1884,9 @@ var online = {
 /* ---------- reactions: press and hold a piece ---------- */
 var RX = ['\u2764\uFE0F', '\uD83D\uDC4D', '\u203C\uFE0F', '\uD83D\uDC4E'], RXNAME = ['Heart', 'Thumbs up', 'Double exclamation', 'Thumbs down'];
 var RX_HOLD = 3000, RX_SHOW = 30000, press = null, skipClick = false;
-function showReact(sq, e, by, ms) {
+function showReact(sq, e, by, ms, n) {
   S.reacts = S.reacts.filter(function (x) { return x.by !== by; });
-  S.reacts.push({ sq: sq, e: e, by: by, until: Date.now() + ms });
+  S.reacts.push({ sq: sq, e: e, by: by, n: typeof n === 'number' ? n : uciLog.length, until: Date.now() + ms });
   setTimeout(function () { render(); }, ms + 60);
 }
 function sendReact(sq, i) {
@@ -1895,7 +1896,7 @@ function sendReact(sq, i) {
   render();
   if (!on) return;
   var cur = (online.data && online.data.react) || {}, id = Math.random().toString(36).slice(2, 10);
-  var next = { w: cur.w || null, b: cur.b || null }; next[S.seat] = { id: id, sq: sq, e: i, t: Date.now() };
+  var next = { w: cur.w || null, b: cur.b || null }; next[S.seat] = { id: id, sq: sq, e: i, n: uciLog.length, t: Date.now() };
   online.rxSeen[S.seat] = id;
   online.ref.update({ react: next }).catch(function () { online.err('The reaction did not reach your opponent. Check your connection.'); });
 }
