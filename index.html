@@ -97,6 +97,15 @@ h1 { font-family: var(--font-display); font-weight: 800; font-size: 1.6rem; marg
 .sq .co { position: absolute; font: 700 10px/1 var(--font-body); opacity: .75; z-index: 1; }
 .sq .co.f { right: 3px; bottom: 2px; } .sq .co.r { left: 3px; top: 2px; }
 .sq.l .co { color: #3d6661; } .sq.d .co { color: #e4ebe7; }
+/* Reactions: a badge on the corner of a square, and the picker that appears after a long press. */
+.board { -webkit-touch-callout: none; }
+.sq.hasrx { z-index: 3; }
+.sq .rx { position: absolute; top: -24%; right: -24%; width: 56%; height: 56%; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 5px rgba(0,0,0,.45);
+  display: flex; align-items: center; justify-content: center; font-size: calc(var(--board-w) / 8 * 0.32); line-height: 1; z-index: 4; pointer-events: none; animation: rxpop .25s ease-out; }
+.rxpick { position: absolute; display: flex; align-items: center; justify-content: space-around; background: var(--surface); border-radius: 999px; box-shadow: 0 3px 12px rgba(0,0,0,.5); z-index: 6; padding: 0 1%; animation: rxpop .18s ease-out; }
+.rxpick button { flex: 1; height: 100%; border: 0; background: none; padding: 0; font-size: calc(var(--board-w) / 8 * 0.6); line-height: 1; }
+@keyframes rxpop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sq .rx, .rxpick { animation: none; } }
 .promo { position: absolute; inset: 0; background: rgba(15, 22, 32, .6); display: flex; align-items: center; justify-content: center; gap: 8px; z-index: 5; }
 .promo button { font-family: var(--font-piece); font-size: calc(var(--board-w) / 8 * 0.9); width: 1.4em; height: 1.4em; border-radius: 10px; border: 2px solid var(--ink); background: var(--board-light); color: #18202c; }
 .side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -231,6 +240,7 @@ input.code { border: 1.5px solid var(--ink); background: var(--surface); border-
           </div>
           <div class="row" id="notify-row" style="margin-top:12px" hidden><button class="btn" id="btn-notify">Notify me when it is my turn</button></div>
           <p class="note" id="notify-note" style="margin-top:8px" hidden></p>
+          <p class="note" style="margin-top:8px">Press and hold a piece for 3 seconds to send a reaction. It shows on both boards for 30 seconds.</p>
         </div>
         <p class="err" id="online-err" hidden></p>
         <div class="row" id="takeover-row" style="margin-top:8px" hidden><button class="btn" id="btn-takeover">Play that seat on this device</button></div>
@@ -276,7 +286,7 @@ var GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 var NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 var VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 var MATE = 100000;
-var BUILD = 'b33';   // raise by one with every release
+var BUILD = 'b34';   // raise by one with every release
 
 /* ---------- small helpers ---------- */
 var store = {
@@ -409,6 +419,8 @@ function loadSlot(mode, slot) {
 var S = {
   mode: 'cpu',            // cpu | online | local
   game: new Chess(),
+  reacts: [],             // reactions on show: { sq, e, until, by }
+  reactPick: null,        // square whose reaction picker is open
   myColor: 'w',           // side at the bottom / side I move (cpu, online)
   seat: 'w',              // online: 'w' | 'b' | null (watching)
   level: roundLevel(store.get('level', 0.5)),
@@ -459,6 +471,24 @@ function render() {
     if (r === 7) { var cf = document.createElement('span'); cf.className = 'co f'; cf.textContent = 'abcdefgh'[file]; el.appendChild(cf); }
     if (f === 0) { var c2 = document.createElement('span'); c2.className = 'co r'; c2.textContent = rank; el.appendChild(c2); }
     board.appendChild(el);
+  }
+  if (!W) {
+    var nowT = Date.now();
+    S.reacts = S.reacts.filter(function (x) { return x.until > nowT; });
+    S.reacts.forEach(function (x) {
+      var cell = board.querySelector('[data-sq="' + x.sq + '"]'); if (!cell) return;
+      var bd = document.createElement('span'); bd.className = 'rx'; bd.textContent = x.e; cell.classList.add('hasrx'); cell.appendChild(bd);
+    });
+    if (S.reactPick) {
+      var pf = 'abcdefgh'.indexOf(S.reactPick[0]), pr = +S.reactPick[1];
+      var col = flip ? 7 - pf : pf, rowI = flip ? pr - 1 : 8 - pr;
+      var pk = document.createElement('div'); pk.className = 'rxpick';
+      pk.style.width = '58%'; pk.style.height = '13%';
+      pk.style.left = Math.max(1, Math.min(41, (col + 0.5) * 12.5 - 29)) + '%';
+      pk.style.top = (rowI > 0 ? rowI * 12.5 - 13.5 : 13) + '%';
+      RX.forEach(function (e, i) { var rb = document.createElement('button'); rb.type = 'button'; rb.textContent = e; rb.dataset.rx = String(i); rb.setAttribute('aria-label', RXNAME[i]); pk.appendChild(rb); });
+      board.appendChild(pk);
+    }
   }
   if (S.promo) {
     var ov = document.createElement('div'); ov.className = 'promo';
@@ -1545,6 +1575,7 @@ function onTakeBack() {
 function freshGame() {
   S.cpuToken++;
   S.game = new Chess(); uciLog = []; S.scores = []; S.coachMoves = []; S.revealed = {}; S.whyNot = null; S.anCache = {};
+  S.reacts = []; S.reactPick = null;
   S.selected = null; S.targets = []; S.promo = null; S.pre = null; S.feedback = null; S.undoTo = null; S.lastCpu = null; S.gameCounted = false; S.endNote = '';
   resetHint();
   $('btn-takeback').hidden = true; $('btn-explain').hidden = true;
@@ -1614,7 +1645,7 @@ var online = {
   tb: null, lastTbKey: null,
   myId: null, writing: false, color: 'w', loadTimer: null, data: null,
   err: function (msg) { var e = $('online-err'); e.hidden = !msg; e.textContent = msg || ''; $('takeover-row').hidden = true; this.takeover = null; },
-  takeover: null,
+  takeover: null, rxSeen: {},
   init: function () {
     var self = this; self.err('');
     var rejoin = function () {
@@ -1708,6 +1739,16 @@ var online = {
     var tb = d.tb && typeof d.tb === 'object' && d.tb.id ? d.tb : null, tbKey = tb ? tb.id + ':' + tb.s : '';
     var firstLook = self.lastTbKey === null, tbChanged = !firstLook && tbKey !== self.lastTbKey;
     var prevTb = self.tb && self.tb.s === 'asked' ? self.tb : null;
+    // Reactions from either player: show each new one once, for what is left of its 30 seconds.
+    ['w', 'b'].forEach(function (c) {
+      var x = d.react && typeof d.react === 'object' ? d.react[c] : null;
+      if (!x || !x.id || x.id === self.rxSeen[c]) return;
+      self.rxSeen[c] = x.id;
+      var age = Date.now() - (+x.t || 0), e = RX[x.e];
+      if (!e || !/^[a-h][1-8]$/.test(x.sq || '') || age > RX_SHOW - 2000) return;
+      showReact(x.sq, e, c, RX_SHOW - Math.max(0, age));
+      if (c !== S.seat && self.lastTbKey !== null) chime();
+    });
     self.tb = tb; self.lastTbKey = tbKey;
     if (!same) {
       var isPrefix = remote.length < uciLog.length && remote.every(function (m, i) { return m === uciLog[i]; });
@@ -1832,14 +1873,56 @@ var online = {
     if (this.unsub) { try { this.unsub(); } catch (e) {} }
     clearTimeout(this.loadTimer);
     this.unsub = null; this.ref = null; this.joined = false; this.code = null; this.data = null; S.seat = 'w';
+    this.rxSeen = {}; S.reacts = []; S.reactPick = null;
     this.tb = null; this.lastTbKey = null; $('tb-box').hidden = true;
     $('online-lobby').hidden = false; $('online-game').hidden = true; this.err('');
     if (!silent) { S.slots.online = { code: '' }; this.autoJoin = null; freshGame(); S.myColor = 'w'; render(); showCoach('Play a human', 'Create a game or join one with a code.'); saveGame(); }
   }
 };
 
+/* ---------- reactions: press and hold a piece ---------- */
+var RX = ['\u2764\uFE0F', '\uD83D\uDC4D', '\u203C\uFE0F', '\uD83D\uDC4E'], RXNAME = ['Heart', 'Thumbs up', 'Double exclamation', 'Thumbs down'];
+var RX_HOLD = 3000, RX_SHOW = 30000, press = null, skipClick = false;
+function showReact(sq, e, by, ms) {
+  S.reacts = S.reacts.filter(function (x) { return x.by !== by; });
+  S.reacts.push({ sq: sq, e: e, by: by, until: Date.now() + ms });
+  setTimeout(function () { render(); }, ms + 60);
+}
+function sendReact(sq, i) {
+  var e = RX[i]; S.reactPick = null; if (!e) { render(); return; }
+  var on = S.mode === 'online' && online.joined && S.seat && online.ref && online.canWrite;
+  showReact(sq, e, on ? S.seat : 'me', RX_SHOW);
+  render();
+  if (!on) return;
+  var cur = (online.data && online.data.react) || {}, id = Math.random().toString(36).slice(2, 10);
+  var next = { w: cur.w || null, b: cur.b || null }; next[S.seat] = { id: id, sq: sq, e: i, t: Date.now() };
+  online.rxSeen[S.seat] = id;
+  online.ref.update({ react: next }).catch(function () { online.err('The reaction did not reach your opponent. Check your connection.'); });
+}
+function endPress() { if (press) { clearTimeout(press.timer); if (press.el) { ['pointerup', 'pointercancel', 'touchend', 'touchcancel'].forEach(function (t) { press.el.removeEventListener(t, endPress); }); } press = null; } }
+$('board').addEventListener('pointerdown', function (ev) {
+  skipClick = false; endPress();
+  if (S.whyNot || S.promo || S.reactPick || (ev.button && ev.button !== 0)) return;
+  var el = ev.target.closest('.sq'); if (!el || !S.game.get(el.dataset.sq)) return;
+  var sq = el.dataset.sq;
+  press = { el: el, x: ev.clientX, y: ev.clientY, timer: setTimeout(function () {
+    press = null; if (S.whyNot || S.promo) return;
+    skipClick = true; S.reactPick = sq; S.selected = null; S.targets = []; render();
+  }, RX_HOLD) };
+  // The board is redrawn now and then; listening on the pressed square itself still catches the finger lifting.
+  ['pointerup', 'pointercancel', 'touchend', 'touchcancel'].forEach(function (t) { el.addEventListener(t, endPress); });
+});
+['pointerup', 'pointercancel'].forEach(function (t) { window.addEventListener(t, endPress); });
+window.addEventListener('pointermove', function (ev) { if (press && (Math.abs(ev.clientX - press.x) > 12 || Math.abs(ev.clientY - press.y) > 12)) endPress(); });
+window.addEventListener('scroll', endPress, true);
+$('board').addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+
 /* ---------- wiring ---------- */
 $('board').addEventListener('click', function (ev) {
+  var rxb = ev.target.closest('[data-rx]');
+  if (rxb && S.reactPick) { sendReact(S.reactPick, +rxb.dataset.rx); return; }
+  if (S.reactPick) { S.reactPick = null; skipClick = false; render(); return; }
+  if (skipClick) { skipClick = false; return; }
   var pb = ev.target.closest('[data-promo]');
   if (pb && S.promo) { var u = S.promo.from + S.promo.to + pb.dataset.promo; playerMove(u); return; }
   if (S.promo) { S.promo = null; S.selected = null; render(); return; }

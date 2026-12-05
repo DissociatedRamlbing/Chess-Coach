@@ -60,3 +60,6 @@ grant all on public.push_subs, public.push_config to service_role;
 
 -- Which colour the game's creator picked (added in b31). The shared code leads only to the other seat.
 alter table public.games add column if not exists host text;
+
+-- Reactions sent by press-and-hold (added in b34).
+alter table public.games add column if not exists react jsonb;
