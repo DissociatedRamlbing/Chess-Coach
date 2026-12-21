@@ -218,6 +218,7 @@ input.code { border: 1.5px solid var(--ink); background: var(--surface); border-
 
       <section class="card" id="panel-online" hidden>
         <h3>Play a human</h3>
+        <div class="row" style="margin-bottom:10px"><div class="seg" id="human-slots" role="group" aria-label="Your human games"><button data-k="0" aria-pressed="true">Game 1</button><button data-k="1" aria-pressed="false">Game 2</button><button data-k="2" aria-pressed="false">Game 3</button></div></div>
         <div id="online-lobby">
           <p class="note">Both of you open this page. One creates a game and tells the other the code.</p>
           <div class="row">
@@ -286,7 +287,7 @@ var GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 var NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 var VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 var MATE = 100000;
-var BUILD = 'b35';   // raise by one with every release
+var BUILD = 'b36';   // raise by one with every release
 
 /* ---------- small helpers ---------- */
 var store = {
@@ -357,9 +358,38 @@ function pushSave(st) {
     if (saver.next) { var n = saver.next; saver.next = null; pushSave(n); }
   });
 }
+// The Human tab holds up to three games with different people. Only the one on screen is connected.
+var HUMAN_SLOTS = 3;
+function humanSlots(o) {
+  var codes = [], ok = function (c) { return typeof c === 'string' && /^[A-Z0-9]{4}$/.test(c) ? c : ''; };
+  for (var k = 0; k < HUMAN_SLOTS; k++) codes.push(ok(o && Array.isArray(o.codes) ? o.codes[k] : ''));
+  var i = o && o.i >= 0 && o.i < HUMAN_SLOTS ? Math.floor(o.i) : 0;
+  if (!(o && Array.isArray(o.codes)) && o && ok(o.code)) codes[0] = o.code;   // saves from before there were three
+  return { code: codes[i], codes: codes, i: i };
+}
+function setHumanCode(code) { var o = S.slots.online = humanSlots(S.slots.online); o.codes[o.i] = code || ''; o.code = o.codes[o.i]; renderHumanSlots(); }
+function renderHumanSlots() {
+  var o = S.slots.online = humanSlots(S.slots.online);
+  Array.prototype.forEach.call($('human-slots').children, function (b) {
+    var k = +b.dataset.k; b.setAttribute('aria-pressed', String(k === o.i));
+    b.textContent = o.codes[k] ? (k + 1) + ': ' + o.codes[k] : 'Game ' + (k + 1);
+    b.setAttribute('aria-label', 'Game ' + (k + 1) + (o.codes[k] ? ', code ' + o.codes[k] : ', empty'));
+  });
+}
+function setHumanSlot(k) {
+  var o = S.slots.online = humanSlots(S.slots.online);
+  if (S.mode !== 'online' || k === o.i || !(k >= 0 && k < HUMAN_SLOTS)) return;
+  snapshotCurrent(); online.leave(true);
+  o = S.slots.online; o.i = k; o.code = o.codes[k];
+  $('join-code').value = ''; online.autoJoin = null;
+  freshGame(); S.myColor = 'w'; render(); renderHumanSlots();
+  showCoach('Play a human', o.code ? 'Opening game ' + o.code + '.' : 'Game ' + (k + 1) + ' is empty. Create a game or join one with a code.');
+  if (o.code) online.autoJoin = o.code;
+  online.init(); saveGame();
+}
 // Each tab keeps its own game. A slot holds what is needed to bring that tab's game back.
 function snapshotCurrent() {
-  if (S.mode === 'online') { if (online.joined && online.code) S.slots.online = { code: online.code }; return; }
+  if (S.mode === 'online') { if (online.joined && online.code) setHumanCode(online.code); return; }
   S.slots[S.mode] = { moves: uciLog.slice(), myColor: S.myColor, hints: S.coachMoves.slice(),
     scores: S.scores.slice(0, uciLog.length).map(function (x) { return x ? [x.u, x.w, x.g] : 0; }) };
 }
@@ -370,7 +400,7 @@ function saveGame(quiet) {
   if (!quiet) S.touched = true;
   snapshotCurrent();
   var st = { v: 2, mode: S.mode, level: S.level, t: prev && prev.t ? prev.t : Date.now(),
-             slots: { cpu: S.slots.cpu || 0, local: S.slots.local || 0, online: { code: (S.slots.online && S.slots.online.code) || '' } } };
+             slots: { cpu: S.slots.cpu || 0, local: S.slots.local || 0, online: (function (o) { return { code: o.code, codes: o.codes.slice(), i: o.i }; })(humanSlots(S.slots.online)) } };
   store.set('game', st); pushSave(st);
 }
 // Saves from before each tab had its own slot held a single game. Read those too.
@@ -391,7 +421,7 @@ function applySaved(raw) {
     if (typeof st.level === 'number') { S.level = roundLevel(st.level); store.set('level', S.level); }
     var ok = function (x) { return x && typeof x === 'object' && Array.isArray(x.moves) ? x : null; };
     S.slots = { cpu: ok(st.slots.cpu), local: ok(st.slots.local),
-                online: { code: st.slots.online && typeof st.slots.online.code === 'string' ? st.slots.online.code : '' } };
+                online: humanSlots(st.slots.online) };
     setMode(st.mode);
     renderLevel();
   } finally { S.restoring = false; }
@@ -1617,7 +1647,8 @@ function setMode(m) {
   } else {
     freshGame(); render();
     showCoach('Play a human', 'Create a game or join one with a code. I\'ll coach only you: your opponent does not see my comments on your moves.');
-    if (slot && /^[A-Z0-9]{4}$/.test(slot.code || '')) online.autoJoin = slot.code;
+    slot = S.slots.online = humanSlots(slot); renderHumanSlots();
+    if (slot.code) online.autoJoin = slot.code;
     online.init();
   }
   renderLevel(); saveGame();
@@ -1646,7 +1677,7 @@ var online = {
   tb: null, lastTbKey: null,
   myId: null, writing: false, color: 'w', loadTimer: null, data: null,
   err: function (msg) { var e = $('online-err'); e.hidden = !msg; e.textContent = msg || ''; $('takeover-row').hidden = true; this.takeover = null; },
-  takeover: null, rxSeen: {},
+  takeover: null, rxSeen: {}, seq: 0,
   init: function () {
     var self = this; self.err('');
     var rejoin = function () {
@@ -1666,7 +1697,7 @@ var online = {
   unavailable: function () {
     this.err(window.CHESS_STANDALONE ? 'Online play is not set up yet. Add your Supabase address and public key to config.js, or use the Same device tab.' : 'Online play is not available in this view. Open the page while signed in to Claude, or use the Same device tab.');
   },
-  offerRejoin: function () { var c = store.get('lastCode', ''); if (c && !$('join-code').value) $('join-code').value = c; },
+  offerRejoin: function () { var c = store.get('lastCode', ''), o = humanSlots(S.slots.online); if (c && !$('join-code').value && o.codes.indexOf(c) < 0) $('join-code').value = c; },
   newCode: function () { var a = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', s = ''; for (var i = 0; i < 4; i++) s += a[Math.floor(Math.random() * a.length)]; return s; },
   create: function () {
     var self = this; if (!self.ready || !self.db) { self.init(); return; }
@@ -1674,7 +1705,8 @@ var online = {
     var code = self.newCode(), ref = self.db.doc('games/' + code);
     var body = { white: self.color === 'w' ? self.myId : null, black: self.color === 'b' ? self.myId : null, host: self.color, moves: [], hints: [], tb: null, created: Date.now(), updated: Date.now() };
     self.err('');
-    ref.set(body).then(function () { self.enter(code, ref); })
+    var seq = ++self.seq;
+    ref.set(body).then(function () { if (seq === self.seq) self.enter(code, ref); })
       .catch(function (e) { self.err(e && e.code === 'invalid_argument' ? 'Your access to this page does not allow starting a game. Ask the owner to share it with you as a Contributor.' : 'Could not create the game. Check your connection and try again.'); });
   },
   // The shared code always leads to the guest's seat (the one the creator did not pick). The creator's own seat
@@ -1683,8 +1715,11 @@ var online = {
     var self = this; if (!self.ready || !self.db) { self.init(); return; }
     var code = $('join-code').value.trim().toUpperCase();
     if (!/^[A-Z0-9]{4}$/.test(code)) { self.err('Enter the 4-character game code.'); return; }
-    var ref = self.db.doc('games/' + code); self.err('');
+    var hs = humanSlots(S.slots.online), other = hs.codes.indexOf(code);
+    if (other >= 0 && other !== hs.i) { self.err('Game ' + code + ' is already open as Game ' + (other + 1) + '. Tap it above.'); return; }
+    var ref = self.db.doc('games/' + code), seq = ++self.seq; self.err('');
     ref.get().then(function (snap) {
+      if (seq !== self.seq) return;   // the player switched to another game while this one was loading
       if (!snap.exists) { self.err('No game found with code ' + code + '. Check the code with your opponent.'); return; }
       var d = snap.data() || {};
       if (d.white === self.myId || d.black === self.myId || !self.canWrite) { self.enter(code, ref); return; }
@@ -1872,12 +1907,13 @@ var online = {
   },
   leave: function (silent) {
     if (this.unsub) { try { this.unsub(); } catch (e) {} }
+    this.seq++;
     clearTimeout(this.loadTimer);
     this.unsub = null; this.ref = null; this.joined = false; this.code = null; this.data = null; S.seat = 'w';
     this.rxSeen = {}; S.reacts = []; S.reactPick = null;
     this.tb = null; this.lastTbKey = null; $('tb-box').hidden = true;
     $('online-lobby').hidden = false; $('online-game').hidden = true; this.err('');
-    if (!silent) { S.slots.online = { code: '' }; this.autoJoin = null; freshGame(); S.myColor = 'w'; render(); showCoach('Play a human', 'Create a game or join one with a code.'); saveGame(); }
+    if (!silent) { setHumanCode(''); this.autoJoin = null; freshGame(); S.myColor = 'w'; render(); showCoach('Play a human', 'Create a game or join one with a code.'); saveGame(); }
   }
 };
 
@@ -1964,6 +2000,7 @@ seg('online-color', function (c) { online.color = c; });
 ['cpu', 'online', 'local'].forEach(function (m) { $('tab-' + m).addEventListener('click', function () { if (S.mode !== m) setMode(m); }); });
 $('btn-create').addEventListener('click', function () { online.create(); });
 $('btn-join').addEventListener('click', function () { online.join(); });
+$('human-slots').addEventListener('click', function (ev) { var b = ev.target.closest('button[data-k]'); if (b) setHumanSlot(+b.dataset.k); });
 $('btn-takeover').addEventListener('click', function () { online.takeSeat(); });
 $('btn-rematch').addEventListener('click', function () { online.rematch(); });
 $('btn-leave').addEventListener('click', function () { online.leave(false); });
