@@ -172,6 +172,7 @@ input.code { border: 1.5px solid var(--ink); background: var(--surface); border-
       <button role="tab" id="tab-local" aria-selected="false">Same device</button>
     </div>
   </header>
+  <div id="human-bar" style="margin:8px 0 4px" hidden><div class="seg" id="human-slots" role="group" aria-label="Your human games"><button data-k="0" aria-pressed="true">Game 1</button><button data-k="1" aria-pressed="false">Game 2</button><button data-k="2" aria-pressed="false">Game 3</button></div></div>
 
   <div class="main">
     <div class="boardcol">
@@ -218,7 +219,6 @@ input.code { border: 1.5px solid var(--ink); background: var(--surface); border-
 
       <section class="card" id="panel-online" hidden>
         <h3>Play a human</h3>
-        <div class="row" style="margin-bottom:10px"><div class="seg" id="human-slots" role="group" aria-label="Your human games"><button data-k="0" aria-pressed="true">Game 1</button><button data-k="1" aria-pressed="false">Game 2</button><button data-k="2" aria-pressed="false">Game 3</button></div></div>
         <div id="online-lobby">
           <p class="note">Both of you open this page. One creates a game and tells the other the code.</p>
           <div class="row">
@@ -287,7 +287,7 @@ var GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 var NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 var VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 var MATE = 100000;
-var BUILD = 'b36';   // raise by one with every release
+var BUILD = 'b37';   // raise by one with every release
 
 /* ---------- small helpers ---------- */
 var store = {
@@ -1630,7 +1630,7 @@ function setMode(m) {
   if (!S.restoring) snapshotCurrent();
   S.mode = m;
   ['cpu', 'online', 'local'].forEach(function (k) { $('tab-' + k).setAttribute('aria-selected', String(k === m)); });
-  $('panel-online').hidden = m !== 'online';
+  $('panel-online').hidden = m !== 'online'; $('human-bar').hidden = m !== 'online';
   $('cpu-controls').hidden = m === 'online';
   $('cpu-color').hidden = m !== 'cpu'; $('cpu-color').previousElementSibling.hidden = m !== 'cpu';
   $('auto-wrap').hidden = m !== 'cpu';
