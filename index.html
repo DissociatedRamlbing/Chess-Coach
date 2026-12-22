@@ -78,6 +78,10 @@ h1 { font-family: var(--font-display); font-weight: 800; font-size: 1.6rem; marg
 .goal b { color: var(--accent); }
 .tb { background: var(--surface); border: 2px solid var(--accent); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
 .tb p { margin: 0; }
+/* A take-back request from the opponent comes up as a popup over the page. */
+.tb-back { position: fixed; inset: 0; background: rgba(15, 22, 32, .55); z-index: 49; }
+.tb.pop { position: fixed; left: 0; right: 0; top: 0; bottom: 0; margin: auto; width: min(92vw, 400px); height: fit-content; z-index: 50; padding: 16px; gap: 12px; box-shadow: 0 12px 36px rgba(0,0,0,.45); }
+.tb.pop #tb-title { font-weight: 800; font-size: 1.1rem; }
 .count { margin: 0; font-size: 0.86rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .count b { color: var(--accent); }
 .scores .tag { margin-left: 6px; font: 700 0.62rem/1 var(--font-body); letter-spacing: .05em; text-transform: uppercase; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 2px 5px; vertical-align: middle; }
@@ -189,12 +193,15 @@ input.code { border: 1.5px solid var(--ink); background: var(--surface); border-
         <button class="btn" id="nav-live">Live</button>
       </div>
       <p class="goal" id="goal" aria-live="polite" hidden><b>Goal this turn:</b> <span id="goal-text"></span></p>
+      <div class="tb-back" id="tb-back" hidden></div>
       <div class="tb" id="tb-box" aria-live="polite" hidden>
+        <p id="tb-title" hidden>Take-back request</p>
         <p id="tb-text"></p>
         <div class="row">
           <button class="btn primary" id="tb-yes">Accept</button>
           <button class="btn" id="tb-no">Refuse</button>
           <button class="btn" id="tb-cancel">Cancel request</button>
+          <button class="btn" id="tb-peek">Look at the board first</button>
         </div>
       </div>
       <p class="moves" id="moves" aria-label="Moves so far"></p>
@@ -287,7 +294,7 @@ var GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 var NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 var VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 var MATE = 100000;
-var BUILD = 'b37';   // raise by one with every release
+var BUILD = 'b38';   // raise by one with every release
 
 /* ---------- small helpers ---------- */
 var store = {
@@ -1677,7 +1684,7 @@ var online = {
   tb: null, lastTbKey: null,
   myId: null, writing: false, color: 'w', loadTimer: null, data: null,
   err: function (msg) { var e = $('online-err'); e.hidden = !msg; e.textContent = msg || ''; $('takeover-row').hidden = true; this.takeover = null; },
-  takeover: null, rxSeen: {}, seq: 0,
+  takeover: null, rxSeen: {}, seq: 0, tbPeek: null,
   init: function () {
     var self = this; self.err('');
     var rejoin = function () {
@@ -1809,7 +1816,7 @@ var online = {
       var back = self.tbLabel(tb);
       if (tb.s === 'asked' && tb.by !== S.seat && tb.n === uciLog.length) {
         chime();
-        showCoach('Take-back request', 'Your opponent asks to go back to ' + back + '. Accept or refuse below the board.');
+        showCoach('Take-back request', 'Your opponent asks to go back to ' + back + '. Accept or refuse in the popup.');
         $('btn-takeback').hidden = true; $('btn-explain').hidden = true;
       } else if (tb.s === 'refused' && tb.by === S.seat) {
         chime(); showCoach('Take-back refused', 'Your opponent chose to keep the game as it is.');
@@ -1859,7 +1866,10 @@ var online = {
   },
   renderTb: function () {
     var box = $('tb-box'), t = S.mode === 'online' && this.joined && S.seat ? this.pendingTb() : null;
-    box.hidden = !t; if (!t) return;
+    var pop = !!t && t.by !== S.seat && this.tbPeek !== t.id;   // the opponent's request: a popup until answered or set aside
+    box.hidden = !t; box.classList.toggle('pop', pop); $('tb-back').hidden = !pop; $('tb-title').hidden = !pop; $('tb-peek').hidden = !pop;
+    if (pop) { box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); } else { box.removeAttribute('role'); box.removeAttribute('aria-modal'); }
+    if (!t) return;
     var mine = t.by === S.seat, n = t.n - t.to;
     $('tb-text').textContent = mine
       ? 'You asked to go back to ' + this.tbLabel(t) + '. Waiting for your opponent to answer.'
@@ -1911,7 +1921,7 @@ var online = {
     clearTimeout(this.loadTimer);
     this.unsub = null; this.ref = null; this.joined = false; this.code = null; this.data = null; S.seat = 'w';
     this.rxSeen = {}; S.reacts = []; S.reactPick = null;
-    this.tb = null; this.lastTbKey = null; $('tb-box').hidden = true;
+    this.tb = null; this.lastTbKey = null; $('tb-box').hidden = true; $('tb-back').hidden = true; $('tb-box').classList.remove('pop');
     $('online-lobby').hidden = false; $('online-game').hidden = true; this.err('');
     if (!silent) { setHumanCode(''); this.autoJoin = null; freshGame(); S.myColor = 'w'; render(); showCoach('Play a human', 'Create a game or join one with a code.'); saveGame(); }
   }
@@ -2007,6 +2017,7 @@ $('btn-leave').addEventListener('click', function () { online.leave(false); });
 $('tb-yes').addEventListener('click', function () { online.answerTakeBack(true); });
 $('tb-no').addEventListener('click', function () { online.answerTakeBack(false); });
 $('tb-cancel').addEventListener('click', function () { online.cancelTakeBack(); });
+$('tb-peek').addEventListener('click', function () { var t = online.pendingTb(); online.tbPeek = t ? t.id : null; online.renderTb(); });
 $('btn-notify').addEventListener('click', function () { online.toggleNotify(); });
 
 if (window.claude && window.claude.use) {
