@@ -294,7 +294,7 @@ var GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 var NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 var VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 var MATE = 100000;
-var BUILD = 'b38';   // raise by one with every release
+var BUILD = 'b39';   // raise by one with every release
 
 /* ---------- small helpers ---------- */
 var store = {
@@ -615,6 +615,41 @@ function justLostAt(fen, sq) {
   for (var i = h.length - 1; i >= 0; i--) if (h[i].after === fen) return h[i].captured && h[i].to === sq ? h[i].captured : null;
   return null;
 }
+// A capture that gets taken back by something cheaper: say what is given up, then follow the forcing moves
+// (captures and checks) a little further and say how the exchange ends.
+function pts(n) { return n + (n === 1 ? ' point' : ' points'); }
+// The most material the side to move can force from here, counting only captures (plus a couple of its own checks,
+// which is how forks start). Either side may stop whenever going on would lose material.
+function forcedGain(pos, depth, ply, chk) {
+  var inCheck = pos.isCheck(), ms = pos.moves({ verbose: true });
+  if (!ms.length) return { v: inCheck ? -99 : 0, line: [] };
+  var best = inCheck ? { v: -99, line: [] } : { v: 0, line: [] };
+  if (depth === 0) return { v: 0, line: [] };
+  ms.forEach(function (x) {
+    var cap = !!x.captured, check = /[+#]/.test(x.san), quietCheck = !cap && check && ply % 2 === 0 && chk > 0;
+    if (!inCheck && !cap && !quietCheck) return;
+    pos.move(x); var sub = forcedGain(pos, depth - 1, ply + 1, quietCheck ? chk - 1 : chk); pos.undo();
+    var v = (cap ? VAL[x.captured] : 0) + (x.promotion ? VAL[x.promotion] - 1 : 0) - sub.v;
+    if (v > best.v) best = { v: v, line: [x.san].concat(sub.line) };
+  });
+  return best;
+}
+var sacCache = {};
+function sacrificeWords(after, m, replyUci) {
+  var gain = VAL[m.captured], give = VAL[m.piece];
+  var base = 'gives up the ' + NAME[m.piece] + ' (' + give + ') for the ' + NAME[m.captured] + ' on ' + m.to + ' (' + gain + ')';
+  var r = tryMove(after.fen(), replyUci); if (!r) return base + ', because it can be taken back';
+  var back = 'after ' + r.move.san + ' takes it back, ', f = { v: 0, line: [] };
+  var key = r.chess.fen();   // worked out once per position: it takes a moment
+  if (sacCache[key]) f = sacCache[key]; else { try { f = forcedGain(r.chess, 6, 0, 1); sacCache[key] = f; } catch (e) {} }
+  var mine = f.line.filter(function (x, i) { return i % 2 === 0; }).slice(0, 3), sans = mine.length ? listSquares(mine) : '';
+  if (f.v >= 90) return base + ', which leads to checkmate (' + back + 'follow with ' + sans + ')';
+  var net = gain - give + f.v;
+  if (f.v <= 0 || !mine.length) return base + ', ending about ' + pts(give - gain) + ' down on the exchange (' + back + 'nothing wins the difference back)';
+  if (net > 0) return base + ', but wins back more than that (' + back + 'follow with ' + sans + ' to end about ' + pts(net) + ' up)';
+  if (net === 0) return base + ', but wins it back (' + back + 'follow with ' + sans + ' and the exchange ends level)';
+  return base + ', ending about ' + pts(-net) + ' down on the exchange (' + back + sans + ' ' + (mine.length === 1 ? 'wins' : 'win') + ' only part of it back)';
+}
 // What a move achieves, as short verb phrases, most important first (at most three).
 function describe(fen, u, replyUci) {
   var r = tryMove(fen, u); if (!r) return [];
@@ -636,7 +671,7 @@ function describe(fen, u, replyUci) {
     else if (!recapture) out.push('wins the ' + NAME[m.captured] + ' on ' + m.to + ' for free');
     else if (gain > give) out.push('wins material, giving a ' + NAME[m.piece] + ' (' + give + ') for a ' + NAME[m.captured] + ' (' + gain + ')');
     else if (gain === give) out.push('trades ' + NAME[m.piece] + ' for ' + NAME[m.captured] + ', an even swap');
-    else out.push('takes the ' + NAME[m.captured] + ' on ' + m.to);
+    else out.push(sacrificeWords(after, m, replyUci));
   }
   if (before.isCheck() && !m.captured) out.push(m.piece === 'k' ? 'moves the king out of check' : 'blocks the check');
   if (after.isCheck()) out.push('puts the king in check');
